@@ -1,0 +1,33 @@
+name: Build QubeVM BIOS
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install build packages
+        run: |
+          sudo apt update
+          sudo apt install -y build-essential python3 acpica-tools bison flex
+
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Build
+        run: |
+          chmod +x scripts/*
+          sudo make PYTHON=python3 -j"$(nproc)"
+
+      - name: Upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: bios
+          path: out/bios.bin
+          if-no-files-found: error
