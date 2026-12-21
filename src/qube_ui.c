@@ -34,12 +34,6 @@
 #define QUBE_IPL_CBFS     0x20
 #define QUBE_IPL_BEV      0x80
 #define QUBE_IPL_BCV      0x81
-#define QUBE_IPL_HALT     0xf0
-
-#define QUBE_BAR_BLOCKS   12
-#define QUBE_BAR_BLK_W    16
-#define QUBE_BAR_BLK_H    12
-#define QUBE_BAR_BLK_GAP  4
 
 #define CMOS_QUBE_MAGIC   0x60
 #define CMOS_QUBE_FLAGS   0x61
@@ -48,27 +42,6 @@
 #define CMOS_QUBE_EXTRA   0x64
 #define CMOS_QUBE_CSUM    0x65
 #define QUBE_CMOS_SIG     0xA6
-
-#define COL_BLACK         0x000000
-#define COL_WHITE         0xF8FAFC
-#define COL_SILVER        0xCBD5E1
-#define COL_MUTED         0x64748B
-#define COL_CYAN          0x38BDF8
-#define COL_LAVENDER      0x818CF8
-#define COL_BAR_EMPTY     0x1E2536
-#define COL_ERR_RED       0xFB7185
-#define COL_OK_GREEN      0x34D399
-#define COL_WARN_AMBER    0xFBBF24
-
-#define COL_BG_DARK       0x090B10
-#define COL_HDR_BG        0x10141F
-#define COL_PANEL_BG      0x141926
-#define COL_CARD_BG       0x181F2E
-#define COL_HELP_BG       0x101520
-#define COL_BORDER        0x252E42
-#define COL_TAB_ACTIVE    0x1C2538
-#define COL_SEL_BG        0x1E3A5F
-#define COL_FOOTER_BG     0x0D111A
 
 #define CURSOR_W 12
 #define CURSOR_H 16
@@ -80,17 +53,14 @@ u16 QubeFbH VARLOW;
 u16 QubeFbPitch VARLOW;
 u8  QubeFbBpp VARLOW;
 u8  QubeGfxActive VARLOW;
-u8  QubeQuietBoot VARLOW;
-u8  QubeFastBar VARLOW;
+u8  QubeBarCur VARLOW;
 u8  QubeLang VARLOW;
 u8  QubeUsbFirst VARLOW;
 u8  QubeMouseSens VARLOW;
-u8  QubeNumLock VARLOW;
 u8  QubeMinimalSplash VARLOW;
 u16 QubeMenuTimeoutMs VARLOW;
 u8  QubeBootBeep VARLOW;
 u8  QubePreferVirtio VARLOW;
-u8  QubeKbdFast VARLOW;
 u8  QubeUsbMousePoll VARLOW;
 u8  QubeVirtioGpuActive VARLOW;
 u16 QubeVbeMode VARLOW;
@@ -693,26 +663,41 @@ qube_draw_logo_alpha(int ox, int oy, int fade_num, int fade_den)
     int total = QUBE_LOGO_W * QUBE_LOGO_H;
     while (idx < QUBE_LOGO_RLE_LEN && px < total) {
         u8 run = qube_logo_rle[idx++];
-        u8 a4 = qube_logo_rle[idx++];
-        if (a4 == 0) {
+        u8 code = qube_logo_rle[idx++];
+        u8 layer = code >> 4;
+        u8 a4 = code & 0x0f;
+        if (layer == 0 || a4 == 0) {
             px += run;
             continue;
         }
         while (run-- && px < total) {
             int x = px % QUBE_LOGO_W;
             int y = px / QUBE_LOGO_W;
-            int r = (QUBE_GRAD_R0 + (QUBE_GRAD_RX * x) / (QUBE_LOGO_W - 1)
-                     + (QUBE_GRAD_RY * y) / (QUBE_LOGO_H - 1)) >> 8;
-            int g = (QUBE_GRAD_G0 + (QUBE_GRAD_GX * x) / (QUBE_LOGO_W - 1)
-                     + (QUBE_GRAD_GY * y) / (QUBE_LOGO_H - 1)) >> 8;
-            int b = (QUBE_GRAD_B0 + (QUBE_GRAD_BX * x) / (QUBE_LOGO_W - 1)
-                     + (QUBE_GRAD_BY * y) / (QUBE_LOGO_H - 1)) >> 8;
-            if (r < 0) r = 0;
-            if (r > 255) r = 255;
-            if (g < 0) g = 0;
-            if (g > 255) g = 255;
-            if (b < 0) b = 0;
-            if (b > 255) b = 255;
+            int gx = ((x - 110) * 182) / 220 + 100;
+            int gy = ((y - 110) * 182) / 220 + 108;
+            int t = ((gx + gy) * 1000) / 400;
+            if (t < 0) t = 0;
+            if (t > 1000) t = 1000;
+            int r, g, b;
+            if (t <= 550) {
+                r = QUBE_CUBE_TOP_R + ((QUBE_CUBE_MID_R - QUBE_CUBE_TOP_R) * t) / 550;
+                g = QUBE_CUBE_TOP_G + ((QUBE_CUBE_MID_G - QUBE_CUBE_TOP_G) * t) / 550;
+                b = QUBE_CUBE_TOP_B + ((QUBE_CUBE_MID_B - QUBE_CUBE_TOP_B) * t) / 550;
+            } else {
+                int u = t - 550;
+                r = QUBE_CUBE_MID_R + ((QUBE_CUBE_BOT_R - QUBE_CUBE_MID_R) * u) / 450;
+                g = QUBE_CUBE_MID_G + ((QUBE_CUBE_BOT_G - QUBE_CUBE_MID_G) * u) / 450;
+                b = QUBE_CUBE_MID_B + ((QUBE_CUBE_BOT_B - QUBE_CUBE_MID_B) * u) / 450;
+            }
+            if (layer == 3) {
+                r = (r * QUBE_CUBE_LEFT_SHADE) / 100;
+                g = (g * QUBE_CUBE_LEFT_SHADE) / 100;
+                b = (b * QUBE_CUBE_LEFT_SHADE) / 100;
+            } else if (layer == 4) {
+                r = (r * QUBE_CUBE_RIGHT_BASE + QUBE_CUBE_RIGHT_TINT_R * QUBE_CUBE_RIGHT_TINT_W) / 100;
+                g = (g * QUBE_CUBE_RIGHT_BASE + QUBE_CUBE_RIGHT_TINT_G * QUBE_CUBE_RIGHT_TINT_W) / 100;
+                b = (b * QUBE_CUBE_RIGHT_BASE + QUBE_CUBE_RIGHT_TINT_B * QUBE_CUBE_RIGHT_TINT_W) / 100;
+            }
             if (a4 < 15) {
                 r = (r * a4) / 15;
                 g = (g * a4) / 15;
@@ -745,63 +730,39 @@ qube_draw_pill(int x, int y, int w, int h, u32 fill, u32 border)
 static int
 qube_splash_logo_y(void)
 {
-    int y = (QubeFbH - QUBE_LOGO_H) / 2 - 60;
+    int y = (QubeFbH - QUBE_LOGO_H) / 2 + QUBE_LOGO_Y_OFFSET;
     if (y < 24)
         y = 24;
     return y;
 }
 
 static int
-qube_splash_prompt_y(void)
-{
-    return qube_splash_logo_y() + QUBE_LOGO_H + 26;
-}
-
-static int
 qube_splash_status_y(void)
 {
-    return qube_splash_prompt_y() + 44;
-}
-
-static u32
-qube_scale_rgb(u32 rgb, int num, int den)
-{
-    if (num >= den)
-        return rgb;
-    int r = (((rgb >> 16) & 0xff) * num) / den;
-    int g = (((rgb >> 8) & 0xff) * num) / den;
-    int b = ((rgb & 0xff) * num) / den;
-    return ((u32)r << 16) | ((u32)g << 8) | (u32)b;
+    return qube_splash_logo_y() + QUBE_LOGO_H + QUBE_STATUS_GAP_Y;
 }
 
 static void
-qube_draw_splash_prompt_fade(int num, int den)
+qube_draw_splash_prompt(void)
 {
-    int y = qube_splash_prompt_y();
+    int y = QubeFbH - QUBE_FOOTER_MARGIN_Y;
     const char *k1 = "F2";
     const char *p1 = T(" BIOS Utility", " Утилита BIOS");
     const char *k2 = "Esc";
     const char *p2 = T(" Boot Menu", " Меню загрузки");
     int w1 = (qube_utf8_len(k1) + qube_utf8_len(p1)) * 8 + 20;
     int w2 = (qube_utf8_len(k2) + qube_utf8_len(p2)) * 8 + 20;
-    int gap = 16;
-    int total_w = w1 + gap + w2;
-    int x1 = (QubeFbW - total_w) / 2;
-    int x2 = x1 + w1 + gap;
+    int pad = QUBE_HINT_PAD_X;
+    int x1 = pad;
+    int x2 = QubeFbW - w2 - pad;
 
-    u32 c_bg = qube_scale_rgb(COL_HDR_BG, num, den);
-    u32 c_bd = qube_scale_rgb(COL_BORDER, num, den);
-    u32 c_key = qube_scale_rgb(COL_CYAN, num, den);
-    u32 c_txt = qube_scale_rgb(COL_SILVER, num, den);
+    qube_draw_pill(x1, y - 3, w1, 22, COL_HDR_BG, COL_BORDER);
+    qube_draw_str(x1 + 10, y, k1, COL_CYAN, COL_HDR_BG, 1);
+    qube_draw_str(x1 + 10 + qube_utf8_len(k1) * 8, y, p1, COL_SILVER, COL_HDR_BG, 1);
 
-    qube_fillrect(0, y - 4, QubeFbW, 28, COL_BLACK);
-    qube_draw_pill(x1, y - 2, w1, 22, c_bg, c_bd);
-    qube_draw_str(x1 + 10, y + 1, k1, c_key, c_bg, 1);
-    qube_draw_str(x1 + 10 + qube_utf8_len(k1) * 8, y + 1, p1, c_txt, c_bg, 1);
-
-    qube_draw_pill(x2, y - 2, w2, 22, c_bg, c_bd);
-    qube_draw_str(x2 + 10, y + 1, k2, c_key, c_bg, 1);
-    qube_draw_str(x2 + 10 + qube_utf8_len(k2) * 8, y + 1, p2, c_txt, c_bg, 1);
+    qube_draw_pill(x2, y - 3, w2, 22, COL_HDR_BG, COL_BORDER);
+    qube_draw_str(x2 + 10, y, k2, COL_CYAN, COL_HDR_BG, 1);
+    qube_draw_str(x2 + 10 + qube_utf8_len(k2) * 8, y, p2, COL_SILVER, COL_HDR_BG, 1);
 }
 
 static void
@@ -827,28 +788,22 @@ qube_draw_splash_base(int show_prompt, int do_fade)
     int ly = qube_splash_logo_y();
     if (do_fade) {
         int step;
-        for (step = 1; step <= 6; step++) {
-            qube_draw_logo_alpha(lx, ly, step, 6);
+        for (step = 1; step <= QUBE_FADE_STEPS; step++) {
+            qube_draw_logo_alpha(lx, ly, step, QUBE_FADE_STEPS);
             qube_present_rect(lx, ly, QUBE_LOGO_W, QUBE_LOGO_H);
-            if (show_prompt && step >= 3) {
-                qube_draw_splash_prompt_fade(step - 2, 4);
-                qube_present_rect(0, qube_splash_prompt_y() - 4, QubeFbW, 28);
-            }
-            qube_delay_ms(28);
+            qube_delay_ms(QUBE_FADE_STEP_MS);
         }
     } else {
-        qube_draw_logo_alpha(lx, ly, 6, 6);
+        qube_draw_logo_alpha(lx, ly, QUBE_FADE_STEPS, QUBE_FADE_STEPS);
         qube_present_rect(lx, ly, QUBE_LOGO_W, QUBE_LOGO_H);
-        if (show_prompt) {
-            qube_draw_splash_prompt_fade(4, 4);
-            qube_present_rect(0, qube_splash_prompt_y() - 4, QubeFbW, 28);
-        }
     }
 
-    if (!QubeMinimalSplash) {
-        qube_draw_str_center(QubeFbH - 26, QUBE_BIOS_VERSION_STR, COL_MUTED, COL_BLACK, 1);
-        qube_present_rect(0, QubeFbH - 28, QubeFbW, 22);
-    }
+    if (!QubeMinimalSplash)
+        qube_draw_str_center(QubeFbH - QUBE_FOOTER_MARGIN_Y, QUBE_BIOS_VERSION_STR, COL_MUTED, COL_BLACK, 1);
+    if (show_prompt)
+        qube_draw_splash_prompt();
+    if (!QubeMinimalSplash || show_prompt)
+        qube_present_rect(0, QubeFbH - 30, QubeFbW, 24);
 }
 
 static void
@@ -859,8 +814,8 @@ qube_draw_bar(int filled, int is_error)
     if (filled < 0) filled = 0;
     if (filled > QUBE_BAR_BLOCKS) filled = QUBE_BAR_BLOCKS;
 
-    int bar_w = 288;
-    int bar_h = 12;
+    int bar_w = QUBE_BAR_W;
+    int bar_h = QUBE_BAR_H;
     int bar_x = (QubeFbW - bar_w) / 2;
     int bar_y = qube_splash_status_y() + 26;
 
@@ -870,7 +825,7 @@ qube_draw_bar(int filled, int is_error)
         if (is_error)
             qube_fillrect(bar_x + 2, bar_y + 2, inner_w, bar_h - 4, COL_ERR_RED);
         else
-            qube_draw_grad_hline(bar_x + 2, bar_y + 2, inner_w, bar_h - 4, COL_CYAN, COL_LAVENDER);
+            qube_fillrect(bar_x + 2, bar_y + 2, inner_w, bar_h - 4, COL_BAR_FILL);
     }
 }
 
@@ -894,6 +849,29 @@ qube_gfx_is_active(void)
     return QubeGfxActive;
 }
 
+static void
+qube_animate_bar_to(int target)
+{
+    if (target < 0)
+        target = 0;
+    if (target > QUBE_BAR_BLOCKS)
+        target = QUBE_BAR_BLOCKS;
+    int cur = QubeBarCur;
+    if (target <= cur || QUBE_BAR_STEP_MS == 0) {
+        QubeBarCur = (u8)target;
+        qube_draw_bar(target, 0);
+        qube_present_status_zone();
+        return;
+    }
+    int step;
+    for (step = cur + 1; step <= target; step++) {
+        QubeBarCur = (u8)step;
+        qube_draw_bar(step, 0);
+        qube_present_status_zone();
+        qube_delay_ms(QUBE_BAR_STEP_MS);
+    }
+}
+
 void
 qube_boot_stage(const char *msg, int filled_blocks)
 {
@@ -901,17 +879,7 @@ qube_boot_stage(const char *msg, int filled_blocks)
         return;
     qube_clear_status_zone();
     qube_draw_str_center(qube_splash_status_y(), msg, COL_WHITE, COL_BLACK, 1);
-    int step;
-    int step_ms = QubeFastBar ? 12 : 32;
-    for (step = 1; step <= filled_blocks && step <= QUBE_BAR_BLOCKS; step++) {
-        qube_draw_bar(step, 0);
-        qube_present_status_zone();
-        qube_delay_ms(step_ms);
-    }
-    if (filled_blocks == 0) {
-        qube_draw_bar(0, 0);
-        qube_present_status_zone();
-    }
+    qube_animate_bar_to(filled_blocks);
 }
 
 void
@@ -919,9 +887,7 @@ qube_boot_progress(int filled_blocks)
 {
     if (!QubeGfxActive)
         return;
-    qube_draw_bar(filled_blocks, 0);
-    qube_present_status_zone();
-    qube_delay_ms(QubeFastBar ? 12 : 28);
+    qube_animate_bar_to(filled_blocks);
 }
 
 void
@@ -929,10 +895,11 @@ qube_boot_error(const char *msg, int filled_blocks)
 {
     if (!QubeGfxActive)
         return;
+    QubeBarCur = (u8)filled_blocks;
     qube_draw_bar(filled_blocks, 1);
     qube_draw_str_center(qube_splash_status_y() + 48, msg, COL_ERR_RED, COL_BLACK, 1);
     qube_present_status_zone();
-    qube_delay_ms(QubeFastBar ? 350 : 750);
+    qube_delay_ms(QUBE_ERROR_HOLD_MS);
 }
 
 // A key hint in the same style as the F2 and Esc hints
@@ -1069,13 +1036,8 @@ qube_boot_finish_and_exit(void)
 {
     if (!QubeGfxActive)
         return;
-    qube_draw_bar(QUBE_BAR_BLOCKS, 0);
-    qube_present_status_zone();
-    qube_delay_ms(QubeFastBar ? 25 : 80);
-    if (QubeNumLock)
-        SET_BDA(kbd_flag0, GET_BDA(kbd_flag0) | KF0_NUMACTIVE);
-    else
-        SET_BDA(kbd_flag0, GET_BDA(kbd_flag0) & ~KF0_NUMACTIVE);
+    qube_animate_bar_to(QUBE_BAR_BLOCKS);
+    SET_BDA(kbd_flag0, GET_BDA(kbd_flag0) | KF0_NUMACTIVE);
     qube_gfx_exit();
 }
 
@@ -1206,12 +1168,9 @@ static void
 qube_save_cmos(int retry_time, int check_floppy_sig)
 {
     u8 flags = 0;
-    if (QubeQuietBoot) flags |= (1 << 0);
-    if (QubeFastBar)   flags |= (1 << 1);
     if (QubeLang)      flags |= (1 << 2);
     if (check_floppy_sig) flags |= (1 << 3);
     if (QubeUsbFirst)  flags |= (1 << 4);
-    if (QubeNumLock)   flags |= (1 << 5);
     if (QubeMinimalSplash) flags |= (1 << 6);
     u8 to_sec = (u8)(QubeMenuTimeoutMs / 1000);
     if (to_sec < 1 || to_sec > 15) to_sec = 2;
@@ -1219,7 +1178,6 @@ qube_save_cmos(int retry_time, int check_floppy_sig)
     u8 extra = (QubeMouseSens & 0x03)
              | (QubeBootBeep ? (1 << 2) : 0)
              | (QubePreferVirtio ? (1 << 3) : 0)
-             | (QubeKbdFast ? (1 << 4) : 0)
              | (QubeUsbMousePoll ? (1 << 5) : 0);
     u8 csum = (QUBE_CMOS_SIG ^ flags ^ to_sec ^ rcode ^ extra) & 0xff;
     rtc_write(CMOS_QUBE_MAGIC, QUBE_CMOS_SIG);
@@ -1243,19 +1201,15 @@ qube_load_cmos(int *retry_time, int *check_floppy_sig)
     u8 csum = rtc_read(CMOS_QUBE_CSUM);
     if (((QUBE_CMOS_SIG ^ flags ^ to_sec ^ rcode ^ extra) & 0xff) != csum)
         return;
-    QubeQuietBoot = (flags & (1 << 0)) ? 1 : 0;
-    QubeFastBar   = (flags & (1 << 1)) ? 1 : 0;
     QubeLang      = (flags & (1 << 2)) ? 1 : 0;
     *check_floppy_sig = (flags & (1 << 3)) ? 1 : 0;
     QubeUsbFirst  = (flags & (1 << 4)) ? 1 : 0;
-    QubeNumLock   = (flags & (1 << 5)) ? 1 : 0;
     QubeMinimalSplash = (flags & (1 << 6)) ? 1 : 0;
     QubeMouseSens = (extra & 0x03);
     if (QubeMouseSens < 1 || QubeMouseSens > 3)
         QubeMouseSens = 2;
     QubeBootBeep = (extra & (1 << 2)) ? 1 : 0;
     QubePreferVirtio = (extra & (1 << 3)) ? 1 : 0;
-    QubeKbdFast = (extra & (1 << 4)) ? 1 : 0;
     QubeUsbMousePoll = (extra & (1 << 5)) ? 1 : 0;
     qube_mouse_set_speed(QubeMouseSens);
     if (to_sec >= 1 && to_sec <= 15)
@@ -1799,8 +1753,8 @@ qube_tab_max_sel(int tab, int item_cnt)
 {
     if (tab == 0) return 2;
     if (tab == 1) return 1;
-    if (tab == 2) return 7 + (item_cnt > 4 ? 4 : item_cnt) - 1;
-    if (tab == 3) return 6;
+    if (tab == 2) return 5 + (item_cnt > 4 ? 4 : item_cnt) - 1;
+    if (tab == 3) return 4;
     return 4;
 }
 
@@ -2094,22 +2048,17 @@ qube_draw_bios_utility(int tab, int sel, struct qube_boot_item *items, int item_
         qube_fillrect(lx, ry, lw, 1, COL_BORDER);
         ry += 8;
 
-        qube_draw_toggle_row(lx, ry, lw, T("Quiet Boot Logo", "Графический сплеш"), QubeQuietBoot, sel == 0);
-        ry += 27;
         snprintf(buf, sizeof(buf), "[%d s]", QubeMenuTimeoutMs / 1000);
-        qube_draw_kv_row(lx, ry, lw, T("Boot Menu Timeout", "Таймаут меню"), buf, sel == 1, COL_CYAN);
+        qube_draw_kv_row(lx, ry, lw, T("Boot Menu Timeout", "Таймаут меню"), buf, sel == 0, COL_CYAN);
         ry += 27;
-        qube_draw_kv_row(lx, ry, lw, T("Progress Bar Speed", "Скорость полосы"),
-                         QubeFastBar ? T("[Fast]", "[Быстро]") : T("[Normal]", "[Обычная]"), sel == 2, COL_CYAN);
+        qube_draw_toggle_row(lx, ry, lw, T("USB First Priority", "Приоритет USB"), QubeUsbFirst, sel == 1);
         ry += 27;
-        qube_draw_toggle_row(lx, ry, lw, T("USB First Priority", "Приоритет USB"), QubeUsbFirst, sel == 3);
-        ry += 27;
-        qube_draw_toggle_row(lx, ry, lw, T("Check Floppy Signature", "Проверка сигнатуры FDD"), check_floppy, sel == 4);
+        qube_draw_toggle_row(lx, ry, lw, T("Check Floppy Signature", "Проверка сигнатуры FDD"), check_floppy, sel == 2);
         ry += 27;
         qube_draw_kv_row(lx, ry, lw, T("On Boot Failure", "При ошибке загрузки"),
-                         qube_retry_label(retry_time), sel == 5, COL_WARN_AMBER);
+                         qube_retry_label(retry_time), sel == 3, COL_WARN_AMBER);
         ry += 27;
-        qube_draw_toggle_row(lx, ry, lw, T("Boot Beep (Speaker)", "Звук спикера при входе"), QubeBootBeep, sel == 6);
+        qube_draw_toggle_row(lx, ry, lw, T("Boot Beep (Speaker)", "Звук спикера при входе"), QubeBootBeep, sel == 4);
         ry += 30;
 
         qube_draw_str(lx + 4, ry, T("Boot Priority Order (+/-)", "Приоритет загрузки (+/-)"), COL_CYAN, COL_PANEL_BG, 1);
@@ -2119,17 +2068,15 @@ qube_draw_bios_utility(int tab, int sel, struct qube_boot_item *items, int item_
         for (i = 0; i < show_cnt; i++) {
             char key[24];
             snprintf(key, sizeof(key), "%s #%d", qube_type_tag(&items[i]), i + 1);
-            qube_draw_kv_row(lx, ry, lw, key, items[i].desc, sel == (7 + i),
+            qube_draw_kv_row(lx, ry, lw, key, items[i].desc, sel == (5 + i),
                              items[i].is_usb ? COL_OK_GREEN : COL_SILVER);
             ry += 26;
         }
 
-        if (sel == 0) help_text = T("Show QubeVM graphical logo and progress bar during boot.", "Показывать графический логотип и полосу загрузки QubeVM.");
-        else if (sel == 1) help_text = T("Seconds to wait for F2 or Esc hotkey at startup.", "Время ожидания нажатия F2 или Esc при старте.");
-        else if (sel == 2) help_text = T("Controls animation speed of the boot progress bar.", "Скорость анимации полосы загрузки.");
-        else if (sel == 3) help_text = T("Automatically promote USB drives to the top of boot order.", "Автоматически поднимать USB-накопители в начало списка.");
-        else if (sel == 4) help_text = T("Verify 0xAA55 boot signature on floppy disks.", "Проверять загрузочную сигнатуру 0xAA55 на дискетах.");
-        else if (sel == 5) help_text = T("Action when no bootable disk is found.", "Действие при отсутствии загрузочного диска.");
+        if (sel == 0) help_text = T("Seconds to wait for F2 or Esc hotkey at startup.", "Время ожидания нажатия F2 или Esc при старте.");
+        else if (sel == 1) help_text = T("Automatically promote USB drives to the top of boot order.", "Автоматически поднимать USB-накопители в начало списка.");
+        else if (sel == 2) help_text = T("Verify 0xAA55 boot signature on floppy disks.", "Проверять загрузочную сигнатуру 0xAA55 на дискетах.");
+        else if (sel == 3) help_text = T("Action when no bootable disk is found.", "Действие при отсутствии загрузочного диска.");
         else help_text = T("Select a boot device and press + / - to change its priority.", "Выберите устройство и нажмите + / - для смены приоритета.");
     } else if (tab == 3) {
         qube_draw_str(lx + 4, ry, T("Advanced Firmware & Input", "Расширенные настройки"), COL_CYAN, COL_PANEL_BG, 1);
@@ -2140,27 +2087,20 @@ qube_draw_bios_utility(int tab, int sel, struct qube_boot_item *items, int item_
         qube_draw_kv_row(lx, ry, lw, T("Mouse Sensitivity", "Чувствительность мыши"),
                          qube_sens_label(QubeMouseSens), sel == 0, COL_CYAN);
         ry += 27;
-        qube_draw_toggle_row(lx, ry, lw, T("NumLock State at Boot", "NumLock при загрузке"), QubeNumLock, sel == 1);
-        ry += 27;
-        qube_draw_toggle_row(lx, ry, lw, T("Hide Splash Footer", "Скрыть версию внизу"), QubeMinimalSplash, sel == 2);
+        qube_draw_toggle_row(lx, ry, lw, T("Hide Splash Footer", "Скрыть версию внизу"), QubeMinimalSplash, sel == 1);
         ry += 27;
         qube_draw_kv_row(lx, ry, lw, T("Display Driver Mode", "Режим видеодрайвера"),
                          QubePreferVirtio ? T("[VirtIO-GPU First]", "[Сначала VirtIO]") : T("[Auto VBE/VirtIO]", "[Авто VBE/VirtIO]"),
-                         sel == 3, COL_CYAN);
+                         sel == 2, COL_CYAN);
         ry += 27;
-        qube_draw_kv_row(lx, ry, lw, T("Keyboard Repeat Rate", "Скорость повтора клавиш"),
-                         QubeKbdFast ? T("[Fast]", "[Быстрая]") : T("[Normal]", "[Обычная]"), sel == 4, COL_CYAN);
+        qube_draw_toggle_row(lx, ry, lw, T("USB HID Mouse Poll", "Опрос USB-мыши"), QubeUsbMousePoll, sel == 3);
         ry += 27;
-        qube_draw_toggle_row(lx, ry, lw, T("USB HID Mouse Poll", "Опрос USB-мыши"), QubeUsbMousePoll, sel == 5);
-        ry += 27;
-        qube_draw_kv_row(lx, ry, lw, T("CMOS NVRAM Storage", "Память настроек CMOS"), "0x60..0x65 (Active)", sel == 6, COL_OK_GREEN);
+        qube_draw_kv_row(lx, ry, lw, T("CMOS NVRAM Storage", "Память настроек CMOS"), "0x60..0x65 (Active)", sel == 4, COL_OK_GREEN);
 
         if (sel == 0) help_text = T("Adjust PS/2 and USB mouse pointer speed inside BIOS menus.", "Скорость указателя PS/2 и USB-мыши в меню BIOS.");
-        else if (sel == 1) help_text = T("Set keyboard NumLock LED state before booting OS.", "Состояние NumLock перед запуском ОС.");
-        else if (sel == 2) help_text = T("Hide the version string at the bottom of the splash screen.", "Скрыть строку версии внизу экрана загрузки.");
-        else if (sel == 3) help_text = T("Choose VirtIO-GPU 2D driver priority over VBE (takes effect next boot).", "Приоритет драйвера VirtIO-GPU 2D над VBE (при следующем запуске).");
-        else if (sel == 4) help_text = T("Set keyboard typematic repeat rate.", "Скорость автоповтора нажатой клавиши.");
-        else if (sel == 5) help_text = T("Enable USB HID mouse polling inside BIOS menus.", "Опрос USB HID-мыши в меню BIOS.");
+        else if (sel == 1) help_text = T("Hide the version string at the bottom of the splash screen.", "Скрыть строку версии внизу экрана загрузки.");
+        else if (sel == 2) help_text = T("Choose VirtIO-GPU 2D driver priority over VBE (takes effect next boot).", "Приоритет драйвера VirtIO-GPU 2D над VBE (при следующем запуске).");
+        else if (sel == 3) help_text = T("Enable USB HID mouse polling inside BIOS menus.", "Опрос USB HID-мыши в меню BIOS.");
         else help_text = T("CMOS NVRAM checksummed storage for persistent BIOS settings.", "Энергонезависимая память CMOS для хранения настроек.");
     } else {
         qube_draw_str(lx + 4, ry, T("Save & Exit", "Сохранение и выход"), COL_CYAN, COL_PANEL_BG, 1);
@@ -2208,12 +2148,9 @@ qube_run_bios_utility(int *boot_retry_time, int *check_floppy_sig)
 
     int orig_retry = *boot_retry_time;
     int orig_floppy = *check_floppy_sig;
-    u8 orig_quiet = QubeQuietBoot;
-    u8 orig_fast = QubeFastBar;
     u8 orig_lang = QubeLang;
     u8 orig_usb = QubeUsbFirst;
     u8 orig_sens = QubeMouseSens;
-    u8 orig_num = QubeNumLock;
     u8 orig_min = QubeMinimalSplash;
     u16 orig_timeout = QubeMenuTimeoutMs;
 
@@ -2308,7 +2245,7 @@ qube_run_bios_utility(int *boot_retry_time, int *check_floppy_sig)
                     int ry0 = body_y + 44;
                     int r = -1;
                     int i;
-                    for (i = 0; i < 7; i++) {
+                    for (i = 0; i < 5; i++) {
                         if (my >= ry0 + i * 27 && my < ry0 + i * 27 + 24) {
                             r = i;
                             break;
@@ -2318,15 +2255,15 @@ qube_run_bios_utility(int *boot_retry_time, int *check_floppy_sig)
                         sel = r;
                         ks = 0x1c0d;
                     } else {
-                        int bstart = ry0 + 7 * 27 + 25;
+                        int bstart = ry0 + 5 * 27 + 25;
                         int show_cnt = item_cnt > 4 ? 4 : item_cnt;
                         for (i = 0; i < show_cnt; i++) {
                             if (my >= bstart + i * 26 && my < bstart + i * 26 + 24) {
-                                int new_sel = 7 + i;
+                                int new_sel = 5 + i;
                                 if (sel == new_sel && i > 0) {
                                     qube_swap_boot_items(i, i - 1);
                                     item_cnt = qube_get_boot_items(items, QUBE_MAX_BOOT_ITEMS);
-                                    sel = 7 + i - 1;
+                                    sel = 5 + i - 1;
                                     status = T("Boot priority updated.", "Приоритет обновлен.");
                                 } else {
                                     sel = new_sel;
@@ -2339,7 +2276,7 @@ qube_run_bios_utility(int *boot_retry_time, int *check_floppy_sig)
                 } else if (tab == 3) {
                     int ry0 = body_y + 44;
                     int i;
-                    for (i = 0; i < 7; i++) {
+                    for (i = 0; i < 5; i++) {
                         if (my >= ry0 + i * 27 && my < ry0 + i * 27 + 24) {
                             sel = i;
                             ks = 0x1c0d;
@@ -2368,9 +2305,8 @@ qube_run_bios_utility(int *boot_retry_time, int *check_floppy_sig)
             if (sc == 0x01) {
                 *boot_retry_time = orig_retry;
                 *check_floppy_sig = orig_floppy;
-                QubeQuietBoot = orig_quiet; QubeFastBar = orig_fast;
                 QubeLang = orig_lang; QubeUsbFirst = orig_usb;
-                QubeMouseSens = orig_sens; QubeNumLock = orig_num;
+                QubeMouseSens = orig_sens;
                 QubeMinimalSplash = orig_min; QubeMenuTimeoutMs = orig_timeout;
                 qube_mouse_set_speed(QubeMouseSens);
                 return 0;
@@ -2381,8 +2317,8 @@ qube_run_bios_utility(int *boot_retry_time, int *check_floppy_sig)
                 return 1;
             }
             if (sc == 0x43) {
-                QubeQuietBoot = 1; QubeFastBar = 0; QubeLang = 0; QubeUsbFirst = 0;
-                QubeMouseSens = 2; QubeNumLock = 1; QubeMinimalSplash = 0;
+                QubeLang = 0; QubeUsbFirst = 0;
+                QubeMouseSens = 2; QubeMinimalSplash = 0;
                 QubeMenuTimeoutMs = 2500; *boot_retry_time = 60000; *check_floppy_sig = 1;
                 qube_mouse_set_speed(QubeMouseSens);
                 qube_save_cmos(*boot_retry_time, *check_floppy_sig);
@@ -2429,30 +2365,28 @@ qube_run_bios_utility(int *boot_retry_time, int *check_floppy_sig)
                     if (sel == 0 && pci_scroll > 0) pci_scroll--;
                     else if (sel == 1 && pci_scroll + 1 < hw.pci_count) pci_scroll++;
                 } else if (tab == 2) {
-                    if (sel < 7 && (sc == 0x1c || ch == '\r' || ch == ' ')) {
-                        if (sel == 0) QubeQuietBoot = !QubeQuietBoot;
-                        else if (sel == 1) {
+                    if (sel < 5 && (sc == 0x1c || ch == '\r' || ch == ' ')) {
+                        if (sel == 0) {
                             QubeMenuTimeoutMs += 1000;
                             if (QubeMenuTimeoutMs > 10000) QubeMenuTimeoutMs = 1000;
-                        } else if (sel == 2) QubeFastBar = !QubeFastBar;
-                        else if (sel == 3) {
+                        } else if (sel == 1) {
                             QubeUsbFirst = !QubeUsbFirst;
                             if (QubeUsbFirst) {
                                 qube_promote_usb_items();
                                 item_cnt = qube_get_boot_items(items, QUBE_MAX_BOOT_ITEMS);
                             }
-                        } else if (sel == 4) *check_floppy_sig = !(*check_floppy_sig);
-                        else if (sel == 5) {
+                        } else if (sel == 2) *check_floppy_sig = !(*check_floppy_sig);
+                        else if (sel == 3) {
                             if (*boot_retry_time == -1) *boot_retry_time = 5000;
                             else if (*boot_retry_time <= 5000) *boot_retry_time = 15000;
                             else if (*boot_retry_time <= 15000) *boot_retry_time = 60000;
                             else *boot_retry_time = -1;
-                        } else if (sel == 6) {
+                        } else if (sel == 4) {
                             QubeBootBeep = !QubeBootBeep;
                             if (QubeBootBeep) qube_beep(880, 40);
                         }
-                    } else if (sel >= 7) {
-                        int bidx = sel - 7;
+                    } else if (sel >= 5) {
+                        int bidx = sel - 5;
                         if ((ch == '+' || ch == '=') && bidx > 0) {
                             qube_swap_boot_items(bidx, bidx - 1);
                             item_cnt = qube_get_boot_items(items, QUBE_MAX_BOOT_ITEMS);
@@ -2469,20 +2403,10 @@ qube_run_bios_utility(int *boot_retry_time, int *check_floppy_sig)
                         if (QubeMouseSens > 3) QubeMouseSens = 1;
                         qube_mouse_set_speed(QubeMouseSens);
                     } else if (sel == 1) {
-                        QubeNumLock = !QubeNumLock;
-                    } else if (sel == 2) {
                         QubeMinimalSplash = !QubeMinimalSplash;
-                    } else if (sel == 3) {
+                    } else if (sel == 2) {
                         QubePreferVirtio = !QubePreferVirtio;
-                    } else if (sel == 4) {
-                        QubeKbdFast = !QubeKbdFast;
-                        struct bregs kbr;
-                        memset(&kbr, 0, sizeof(kbr));
-                        kbr.ax = 0x0305;
-                        kbr.bx = QubeKbdFast ? 0x0000 : 0x010c;
-                        kbr.flags = F_IF;
-                        call16_int(0x16, &kbr);
-                    } else if (sel == 5) {
+                    } else if (sel == 3) {
                         QubeUsbMousePoll = !QubeUsbMousePoll;
                     }
                 } else if (tab == 4 && (sc == 0x1c || ch == '\r')) {
@@ -2493,15 +2417,14 @@ qube_run_bios_utility(int *boot_retry_time, int *check_floppy_sig)
                     } else if (sel == 1) {
                         *boot_retry_time = orig_retry;
                         *check_floppy_sig = orig_floppy;
-                        QubeQuietBoot = orig_quiet; QubeFastBar = orig_fast;
                         QubeLang = orig_lang; QubeUsbFirst = orig_usb;
-                        QubeMouseSens = orig_sens; QubeNumLock = orig_num;
+                        QubeMouseSens = orig_sens;
                         QubeMinimalSplash = orig_min; QubeMenuTimeoutMs = orig_timeout;
                         qube_mouse_set_speed(QubeMouseSens);
                         return 0;
                     } else if (sel == 2) {
-                        QubeQuietBoot = 1; QubeFastBar = 0; QubeLang = 0; QubeUsbFirst = 0;
-                        QubeMouseSens = 2; QubeNumLock = 1; QubeMinimalSplash = 0;
+                        QubeLang = 0; QubeUsbFirst = 0;
+                        QubeMouseSens = 2; QubeMinimalSplash = 0;
                         QubeMenuTimeoutMs = 2500; *boot_retry_time = 60000; *check_floppy_sig = 1;
                         qube_mouse_set_speed(QubeMouseSens);
                         qube_save_cmos(*boot_retry_time, *check_floppy_sig);
@@ -2549,19 +2472,16 @@ qube_interactive_boot(int menutime, int *boot_retry_time, int *check_floppy_sig)
     QubeFbBpp = 0;
     QubeGfxActive = 0;
     QubeCursorVisible = 0;
-    QubeQuietBoot = 1;
-    QubeFastBar = 0;
+    QubeBarCur = 0;
     QubeLang = 0;
     QubeUsbFirst = 0;
     QubeMouseSens = 2;
-    QubeNumLock = 1;
     QubeMinimalSplash = 0;
     QubeBootBeep = 0;
     QubePreferVirtio = 0;
-    QubeKbdFast = 0;
     QubeUsbMousePoll = 1;
     QubeVirtioGpuActive = 0;
-    QubeMenuTimeoutMs = (menutime > 0 && menutime < 60000) ? menutime : 2500;
+    QubeMenuTimeoutMs = (menutime > 0 && menutime < 60000) ? menutime : QUBE_DEFAULT_TIMEOUT_MS;
 
     qube_mouse_set_speed(QubeMouseSens);
     qube_load_cmos(boot_retry_time, check_floppy_sig);
@@ -2595,11 +2515,7 @@ qube_interactive_boot(int menutime, int *boot_retry_time, int *check_floppy_sig)
     if (QubeUsbFirst)
         qube_promote_usb_items();
 
-    if (!QubeQuietBoot) {
-        qube_gfx_exit();
-    } else {
-        // F2 and Esc stop working here, so redraw without their hints
-        qube_draw_splash_base(0, 0);
-    }
+    // F2 and Esc stop working here, so redraw without their hints
+    qube_draw_splash_base(0, 0);
     return 1;
 }

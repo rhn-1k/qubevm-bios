@@ -24,6 +24,15 @@
 #include "util.h" // irqtimer_calc
 #include "tcgbios.h" // tpm_*
 
+// print on screen only in text mode so the graphical screen stays clean
+#define boot_msg(...)                   \
+    do {                                \
+        if (qube_gfx_is_active())       \
+            dprintf(1, __VA_ARGS__);    \
+        else                            \
+            printf(__VA_ARGS__);        \
+    } while (0)
+
 /****************************************************************
  * Helper search functions
  ****************************************************************/
@@ -1001,14 +1010,14 @@ boot_disk_try(u8 bootdrv, int checksig)
     call16_int(0x13, &br);
 
     if (br.flags & F_CF) {
-        printf("Boot failed: could not read the boot disk\n\n");
+        boot_msg("Boot failed: could not read the boot disk\n\n");
         return 0;
     }
 
     if (checksig) {
         struct mbr_s *mbr = (void*)0;
         if (GET_FARVAR(bootseg, mbr->signature) != MBR_SIGNATURE) {
-            printf("Boot failed: not a bootable disk\n\n");
+            boot_msg("Boot failed: not a bootable disk\n\n");
             return 0;
         }
     }
@@ -1047,12 +1056,12 @@ boot_cdrom(struct drive_s *drive)
 {
     if (! CONFIG_CDROM_BOOT)
         return;
-    printf("Booting from DVD/CD...\n");
+    boot_msg("Booting from DVD/CD...\n");
     qube_boot_stage(qube_is_ru() ? "Загрузка с CD/DVD..." : "Booting from CD/DVD...", 4);
 
     int status = cdrom_boot(drive);
     if (status) {
-        printf("Boot failed: Could not read from CDROM (code %04x)\n", status);
+        boot_msg("Boot failed: Could not read from CDROM (code %04x)\n", status);
         qube_boot_error(qube_is_ru() ? "Ошибка! Диск CD/DVD не загрузочный." : "Error! Not a bootable CD/DVD.", 4);
         return;
     }
@@ -1076,7 +1085,7 @@ boot_cbfs(struct cbfs_file *file)
 {
     if (!CONFIG_COREBOOT_FLASH)
         return;
-    printf("Booting from CBFS...\n");
+    boot_msg("Booting from CBFS...\n");
     cbfs_run_payload(file);
 }
 
@@ -1084,7 +1093,7 @@ boot_cbfs(struct cbfs_file *file)
 static void
 boot_rom(u32 vector)
 {
-    printf("Booting from ROM...\n");
+    boot_msg("Booting from ROM...\n");
     struct segoff_s so;
     so.segoff = vector;
     qube_network_starting();
@@ -1107,15 +1116,12 @@ static void
 boot_fail(void)
 {
     qube_resume_after_network();
+    if (BootRetryTime == (u32)-1)
+        boot_msg("No bootable device.\n");
+    else
+        boot_msg("No bootable device.  Retrying in %d seconds.\n"
+                 , BootRetryTime/1000);
     int gui = qube_gfx_is_active();
-    // the graphical screen draws its own message
-    if (!gui) {
-        if (BootRetryTime == (u32)-1)
-            printf("No bootable device.\n");
-        else
-            printf("No bootable device.  Retrying in %d seconds.\n"
-                   , BootRetryTime/1000);
-    }
     int net = gui ? qube_find_network_bev() : -1;
     while (get_keystroke(0) >= 0)
         ;
@@ -1140,7 +1146,7 @@ boot_fail(void)
         }
         yield_toirq();
     }
-    printf("Rebooting.\n");
+    boot_msg("Rebooting.\n");
     reset();
 }
 
@@ -1158,12 +1164,12 @@ do_boot(int seq_nr)
     struct bev_s *ie = &BEV[seq_nr];
     switch (ie->type) {
     case IPL_TYPE_FLOPPY:
-        printf("Booting from Floppy...\n");
+        boot_msg("Booting from Floppy...\n");
         qube_boot_stage(qube_is_ru() ? "Загрузка с дискеты..." : "Booting from Floppy...", 3);
         boot_disk(0x00, CheckFloppySig);
         break;
     case IPL_TYPE_HARDDISK:
-        printf("Booting from Hard Disk...\n");
+        boot_msg("Booting from Hard Disk...\n");
         if (qube_first_hd_is_usb())
             qube_boot_stage(qube_is_ru() ? "Загрузка с USB..." : "Booting from USB...", 3);
         else

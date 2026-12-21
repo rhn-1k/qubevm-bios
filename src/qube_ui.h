@@ -9,9 +9,7 @@
 #define __QUBE_UI_H
 
 #include "types.h"
-#include "qube_version.h" // QUBE_VERSION
-
-#define QUBE_BIOS_VERSION_STR "QubeVM BIOS v" QUBE_VERSION
+#include "qube_config.h"
 
 #define QUBE_MAX_BOOT_ITEMS 16
 
